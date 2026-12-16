@@ -1,11 +1,15 @@
 package com.ryuzee.enginelab;
 
-import android.app.*;
-import android.os.*;
+import android.app.Activity;
+import android.os.Bundle;
+import android.os.Handler;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.view.*;
+import android.content.res.ColorStateList;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
 import android.widget.*;
 import android.media.AudioTrack;
 import android.media.AudioFormat;
@@ -13,56 +17,182 @@ import android.media.AudioManager;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
-    final int BG=Color.rgb(8,13,20), PANEL=Color.rgb(17,27,40), LINE=Color.rgb(38,56,75), CYAN=Color.rgb(55,215,232), MUTED=Color.rgb(141,163,185);
-    TextView rpmText,speedText,gearText,throttleText,status;
-    SeekBar gas; LinearLayout gears; String vehicle="MOTOR",gear="N"; boolean running=false,clutch=false,brake=false,sound=true;
-    double rpm=0,speed=0,throttle=0; Handler handler=new Handler(); AudioEngine audio;
-    Runnable loop=new Runnable(){public void run(){step();handler.postDelayed(this,40);}};
-    public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);audio=new AudioEngine();buildUI();handler.post(loop);}
-    int dp(float x){return (int)(x*getResources().getDisplayMetrics().density);}
-    TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
-    GradientDrawable bg(int color,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(14));d.setStroke(dp(1),stroke);return d;}
-    LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
-    LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(0);return l;}
-    TextView button(String s,int color){TextView b=text(s,16,Color.WHITE,true);b.setGravity(17);b.setPadding(dp(8),dp(15),dp(8),dp(15));b.setBackground(bg(color,LINE));return b;}
-    void buildUI(){
-      ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout page=column();page.setPadding(dp(14),dp(18),dp(14),dp(22));page.setBackgroundColor(BG);scroll.addView(page);setContentView(scroll);
-      LinearLayout head=row();TextView brand=text("RYUZEE ENGINE LAB",18,CYAN,true);head.addView(brand,new LinearLayout.LayoutParams(0,-2,1));status=text("ENGINE OFFLINE",11,MUTED,true);head.addView(status);page.addView(head);
-      LinearLayout stats=row();addStat(stats,"SPEED","0 km/h");addStat(stats,"RPM","0");addStat(stats,"GEAR","N");addStat(stats,"GAS","0%");page.addView(stats);
-      TextView label=text("TACHOMETER",11,MUTED,true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(20);page.addView(label,lp);
-      rpmText=text("0 RPM",40,Color.WHITE,true);page.addView(rpmText);page.addView(text("RPM ENGINE • LIMIT 11.000",10,MUTED,false));
-      TextView typ=text("JENIS KENDARAAN",11,MUTED,true);lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(18);page.addView(typ,lp);
-      Spinner spinner=new Spinner(this);String[] opts={"MOTOR","MOBIL BENSIN","TRUK DIESEL"};ArrayAdapter<String> ad=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,opts);spinner.setAdapter(ad);page.addView(spinner);spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?>p){} public void onItemSelected(android.widget.AdapterView<?>p,View v,int pos,long id){vehicle=opts[pos];gear="N";makeGears();}});
-      page.addView(text("GAS / THROTTLE",12,MUTED,true));gas=new SeekBar(this);gas.setMax(100);gas.setProgress(0);page.addView(gas);
-      gas.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){throttle=p/100.0;if(throttleText!=null)throttleText.setText(p+"%");}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});
-      LinearLayout controls=row();lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(10);page.addView(controls,lp);
-      TextView br=button("TAHAN REM",Color.rgb(100,35,48));controls.addView(br,new LinearLayout.LayoutParams(0,dp(76),1));bindHold(br,1);
-      TextView cl=button("TARIK KOPLING",Color.rgb(31,62,91));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,dp(76),1);cp.leftMargin=dp(8);controls.addView(cl,cp);bindHold(cl,2);
-      TextView gearTitle=text("POLA TRANSMISI",12,MUTED,true);lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(18);page.addView(gearTitle,lp);
-      gears=column();page.addView(gears);makeGears();
-      LinearLayout actions=row();lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(12);page.addView(actions,lp);
-      TextView start=button("START / STOP",Color.rgb(17,91,69));actions.addView(start,new LinearLayout.LayoutParams(0,dp(55),1));start.setOnClickListener(v->{if(!running){running=true;rpm=Math.max(1100,rpm);status.setText("ENGINE RUNNING");}else if(speed<1){running=false;rpm=0;status.setText("ENGINE OFFLINE");}});
-      TextView reset=button("RESET",Color.rgb(60,67,78));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(55),1);rp.leftMargin=dp(8);actions.addView(reset,rp);reset.setOnClickListener(v->{running=false;rpm=0;speed=0;throttle=0;gas.setProgress(0);gear="N";status.setText("ENGINE OFFLINE");makeGears();});
-      TextView note=text("Multi-touch native: tahan kopling lalu sentuh gigi, atau tahan rem sambil mengatur gas. Suara saat ini berupa engine synthesis; rekaman mesin asli per kendaraan perlu ditambahkan sebagai paket audio.",11,MUTED,false);lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(16);page.addView(note,lp);
-      TextView soundBtn=button("SOUND: ON",Color.rgb(25,48,65));lp=new LinearLayout.LayoutParams(-1,dp(48));lp.topMargin=dp(10);page.addView(soundBtn,lp);soundBtn.setOnClickListener(v->{sound=!sound;soundBtn.setText("SOUND: "+(sound?"ON":"OFF"));});
-      speedText=(TextView)stats.getChildAt(0).findViewWithTag("value");gearText=(TextView)stats.getChildAt(2).findViewWithTag("value");throttleText=(TextView)stats.getChildAt(3).findViewWithTag("value");
+    private static final int BG=Color.rgb(7,12,19), CARD=Color.rgb(15,25,37), CARD2=Color.rgb(21,35,51);
+    private static final int BORDER=Color.rgb(39,57,76), CYAN=Color.rgb(49,211,225), MUTED=Color.rgb(139,158,179);
+    private TextView rpmValue, speedValue, rpmSmall, gearSmall, gasSmall, engineState, speedHero;
+    private TextView brakeButton, clutchButton, startButton, soundButton;
+    private LinearLayout gearGrid, vehiclePicker;
+    private SeekBar throttleBar;
+    private final Handler handler=new Handler();
+    private final AudioEngine audio=new AudioEngine();
+    private String vehicle="MOTOR", gear="N";
+    private boolean running=false, brake=false, clutch=false, sound=true;
+    private double rpm=0, speed=0, throttle=0;
+    private final Runnable ticker=new Runnable(){@Override public void run(){simulate();handler.postDelayed(this,40);}};
+
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        buildScreen();
+        handler.post(ticker);
     }
-    LinearLayout statsRef;
-    void addStat(LinearLayout row,String title,String val){LinearLayout c=column();c.setPadding(dp(6),dp(10),dp(6),dp(10));c.setBackground(bg(PANEL,LINE));TextView a=text(title,9,MUTED,true),b=text(val,15,Color.WHITE,true);b.setTag("value");c.addView(a);c.addView(b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),0);row.addView(c,p);}
-    void bindHold(TextView v,int which){v.setOnTouchListener((view,e)->{int a=e.getActionMasked();if(a==MotionEvent.ACTION_DOWN||a==MotionEvent.ACTION_POINTER_DOWN){if(which==1)brake=true;else clutch=true;v.setBackground(bg(which==1?Color.rgb(145,43,58):Color.rgb(26,92,121),CYAN));return true;}if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL||a==MotionEvent.ACTION_POINTER_UP){if(which==1)brake=false;else clutch=false;v.setBackground(bg(which==1?Color.rgb(100,35,48):Color.rgb(31,62,91),LINE));return true;}return true;});}
-    void makeGears(){if(gears==null)return;gears.removeAllViews();String[] list=vehicle.equals("MOTOR")?new String[]{"1","N","2","3","4","5","6"}:vehicle.equals("MOBIL BENSIN")?new String[]{"1","3","5","2","4","R"}:new String[]{"R","2","4","1","3","5"};int cols=vehicle.equals("MOTOR")?4:3;for(int i=0;i<list.length;i+=cols){LinearLayout line=row();gears.addView(line);for(int j=i;j<Math.min(i+cols,list.length);j++){String g=list[j];TextView b=button(g,gear.equals(g)?Color.rgb(18,96,120):Color.rgb(26,43,61));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(54),1);p.setMargins(dp(3),dp(4),dp(3),dp(4));line.addView(b,p);b.setOnClickListener(v->{if(!g.equals("N")&&!clutch){status.setText("TARIK KOPLING DULU");return;}gear=g;makeGears();});}}}
-    void step(){double dt=.04,ratio=gear.equals("N")?0:gear.equals("R")?3.1:gear.equals("1")?3:gear.equals("2")?2.05:gear.equals("3")?1.55:gear.equals("4")?1.25:gear.equals("5")?1.05:.9;
-      if(running){double target=850+throttle*9000;if(ratio>0&&!clutch&&speed>2)target=target*.3+Math.max(850,speed*(gear.equals("1")?190:gear.equals("2")?125:gear.equals("3")?98:gear.equals("4")?80:gear.equals("5")?68:65))*.7;
-       if(ratio>0&&!clutch&&speed<2&&throttle<.12){rpm-=190*dt;if(rpm<450){rpm=0;running=false;status.setText("ENGINE STALL");}}else rpm+=(target-rpm)*(target>rpm?.09:.13);
-       rpm=Math.max(0,Math.min(11000,rpm));if(ratio>0&&!clutch){double dir=gear.equals("R")?-1:1;speed+=dir*(throttle*.95-(brake?2.4:0)-.07)/(1+ratio*.16)*dt*8.5;if(gear.equals("R")&&speed>0)speed=0;if(!gear.equals("R")&&speed<0)speed=0;}else speed=Math.max(0,speed-(brake?3:0)*dt);
-      }else{rpm=Math.max(0,rpm-220*dt);speed=Math.max(0,speed-1.8*dt);}
-      rpmText.setText(String.format(Locale.US,"%,.0f RPM",rpm));if(speedText!=null)speedText.setText(String.format(Locale.US,"%.0f km/h",speed));if(gearText!=null)gearText.setText(gear);if(throttleText!=null)throttleText.setText(String.format(Locale.US,"%.0f%%",throttle*100));if(sound)audio.update(rpm,running,vehicle);else audio.update(0,false,vehicle);
+
+    private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
+    private GradientDrawable shape(int color,int stroke,int radius){
+        GradientDrawable d=new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius));
+        if(stroke!=0)d.setStroke(dp(1),stroke); return d;
     }
-    protected void onDestroy(){handler.removeCallbacks(loop);audio.close();super.onDestroy();}
-    class AudioEngine{
-      AudioTrack track;Thread thread;volatile boolean active=true;volatile double frequency=0,level=0;int rate=22050;
-      AudioEngine(){try{int min=AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT);track=new AudioTrack(AudioManager.STREAM_MUSIC,rate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,4096),AudioTrack.MODE_STREAM);track.play();thread=new Thread(()->{short[] buf=new short[512];double phase=0;while(active){double f=frequency,a=level;for(int i=0;i<buf.length;i++){phase+=2*Math.PI*f/rate;if(phase>2*Math.PI)phase-=2*Math.PI;double saw=2*(phase/(2*Math.PI))-1;double pulse=Math.sin(phase)+.28*Math.sin(phase*2)+.12*Math.sin(phase*3);buf[i]=(short)(Math.max(-1,Math.min(1,(saw*.35+pulse*.65)*a))*5000);}if(track!=null)track.write(buf,0,buf.length);}},"EngineAudio");thread.setDaemon(true);thread.start();}catch(Exception ignored){}}
-      void update(double r,boolean on,String v){frequency=on?Math.max(25,r/60*(v.equals("MOTOR")?1:2)):0;level=on?.08+(r/11000)*.18:0;}
-      void close(){active=false;try{if(thread!=null)thread.join(200);if(track!=null){track.pause();track.flush();track.release();}}catch(Exception ignored){}}
+    private TextView label(String value,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
+        if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;
+    }
+    private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    private LinearLayout horizontal(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);return l;}
+    private LinearLayout.LayoutParams weight(){return new LinearLayout.LayoutParams(0,-2,1);}
+    private void sectionTitle(LinearLayout root,String title){
+        TextView t=label(title,12,MUTED,true);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+        p.topMargin=dp(22);p.bottomMargin=dp(9);root.addView(t,p);
+    }
+    private TextView action(String title,int color,int height){
+        TextView t=label(title,15,Color.WHITE,true);t.setGravity(Gravity.CENTER);t.setPadding(dp(8),dp(10),dp(8),dp(10));
+        t.setBackground(shape(color,BORDER,17));t.setMinHeight(dp(height));return t;
+    }
+
+    private void buildScreen(){
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
+        LinearLayout page=vertical();page.setPadding(dp(18),dp(12),dp(18),dp(24));page.setBackgroundColor(BG);
+        scroll.addView(page);setContentView(scroll);
+
+        LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleBox=vertical();
+        titleBox.addView(label("RYUZEE",20,Color.WHITE,true));
+        TextView subtitle=label("ENGINE LAB  /  SIMULATOR",10,CYAN,true);
+        titleBox.addView(subtitle);header.addView(titleBox,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout stateBox=horizontal();stateBox.setGravity(Gravity.CENTER_VERTICAL);
+        View dot=new View(this);dot.setBackground(shape(Color.rgb(95,105,118),0,20));
+        stateBox.addView(dot,new LinearLayout.LayoutParams(dp(7),dp(7)));
+        engineState=label("  ENGINE OFF",10,MUTED,true);stateBox.addView(engineState);
+        header.addView(stateBox);page.addView(header);
+
+        LinearLayout stats=horizontal();LinearLayout.LayoutParams statsP=new LinearLayout.LayoutParams(-1,-2);statsP.topMargin=dp(18);page.addView(stats,statsP);
+        addStat(stats,"SPEED","0","km/h");addStat(stats,"ENGINE","0","RPM");addStat(stats,"GEAR","N","");addStat(stats,"THROTTLE","0","%");
+        speedValue=(TextView)stats.getChildAt(0).findViewWithTag("value");
+        rpmSmall=(TextView)stats.getChildAt(1).findViewWithTag("value");
+        gearSmall=(TextView)stats.getChildAt(2).findViewWithTag("value");
+        gasSmall=(TextView)stats.getChildAt(3).findViewWithTag("value");
+
+        LinearLayout tach=vertical();tach.setPadding(dp(18),dp(16),dp(18),dp(17));tach.setBackground(shape(CARD,BORDER,22));
+        LinearLayout.LayoutParams tachP=new LinearLayout.LayoutParams(-1,-2);tachP.topMargin=dp(18);page.addView(tach,tachP);
+        LinearLayout tachHead=horizontal();tachHead.setGravity(Gravity.CENTER_VERTICAL);
+        tachHead.addView(label("TACHOMETER",11,MUTED,true),new LinearLayout.LayoutParams(0,-2,1));
+        tachHead.addView(label("MAX 11,000 RPM",10,MUTED,true));tach.addView(tachHead);
+        rpmValue=label("0",48,Color.WHITE,true);LinearLayout.LayoutParams rpmP=new LinearLayout.LayoutParams(-1,-2);rpmP.topMargin=dp(8);tach.addView(rpmValue,rpmP);
+        TextView unit=label("REVOLUTIONS PER MINUTE",9,MUTED,true);tach.addView(unit);
+        ProgressBar rpmBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);rpmBar.setMax(11000);rpmBar.setProgressTintList(ColorStateList.valueOf(CYAN));rpmBar.setProgressBackgroundTintList(ColorStateList.valueOf(BORDER));
+        LinearLayout.LayoutParams barP=new LinearLayout.LayoutParams(-1,dp(5));barP.topMargin=dp(15);tach.addView(rpmBar);tach.setTag(rpmBar);
+
+        sectionTitle(page,"PILIH KENDARAAN");
+        vehiclePicker=horizontal();page.addView(vehiclePicker);buildVehiclePicker();
+
+        sectionTitle(page,"THROTTLE");
+        LinearLayout gasCard=vertical();gasCard.setPadding(dp(15),dp(12),dp(15),dp(10));gasCard.setBackground(shape(CARD,BORDER,18));page.addView(gasCard);
+        LinearLayout gasHead=horizontal();gasHead.addView(label("GAS / ACCELERATOR",10,MUTED,true),new LinearLayout.LayoutParams(0,-2,1));
+        gasHead.addView(label("0–100%",10,MUTED,true));gasCard.addView(gasHead);
+        throttleBar=new SeekBar(this);throttleBar.setMax(100);throttleBar.setProgressTintList(ColorStateList.valueOf(CYAN));throttleBar.setThumbTintList(ColorStateList.valueOf(CYAN));throttleBar.setProgressBackgroundTintList(ColorStateList.valueOf(BORDER));
+        gasCard.addView(throttleBar);throttleBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int p,boolean from){throttle=p/100.0;if(gasSmall!=null)gasSmall.setText(String.valueOf(p));}
+            public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){}
+        });
+
+        sectionTitle(page,"KONTROL KENDARAAN");
+        LinearLayout pedals=horizontal();page.addView(pedals);
+        brakeButton=action("TAP & HOLD\nREM",Color.rgb(91,35,49),78);pedals.addView(brakeButton,weight());bindPedal(brakeButton,true);
+        clutchButton=action("TAP & HOLD\nKOPLING",Color.rgb(28,65,94),78);
+        LinearLayout.LayoutParams clutchP=weight();clutchP.leftMargin=dp(10);pedals.addView(clutchButton,clutchP);bindPedal(clutchButton,false);
+
+        sectionTitle(page,"TRANSMISI");
+        LinearLayout gearPanel=vertical();gearPanel.setPadding(dp(10),dp(8),dp(10),dp(8));gearPanel.setBackground(shape(CARD,BORDER,18));page.addView(gearPanel);
+        gearGrid=gearPanel;buildGears();
+
+        LinearLayout mainActions=horizontal();LinearLayout.LayoutParams mainP=new LinearLayout.LayoutParams(-1,-2);mainP.topMargin=dp(14);page.addView(mainActions,mainP);
+        startButton=action("▶   START ENGINE",Color.rgb(13,105,78),58);mainActions.addView(startButton,weight());
+        startButton.setOnClickListener(v->{if(!running){running=true;rpm=Math.max(950,rpm);engineState.setText("  ENGINE ON");engineState.setTextColor(CYAN);startButton.setText("■   STOP ENGINE");}else if(speed<1){running=false;rpm=0;engineState.setText("  ENGINE OFF");engineState.setTextColor(MUTED);startButton.setText("▶   START ENGINE");}});
+        TextView reset=action("RESET",Color.rgb(48,59,73),58);LinearLayout.LayoutParams resetP=weight();resetP.leftMargin=dp(10);mainActions.addView(reset,resetP);
+        reset.setOnClickListener(v->{running=false;rpm=0;speed=0;throttle=0;gear="N";throttleBar.setProgress(0);engineState.setText("  ENGINE OFF");engineState.setTextColor(MUTED);startButton.setText("▶   START ENGINE");buildGears();});
+
+        soundButton=action("♫   ENGINE SOUND  •  ON",Color.rgb(20,48,64),52);LinearLayout.LayoutParams soundP=new LinearLayout.LayoutParams(-1,-2);soundP.topMargin=dp(14);page.addView(soundButton,soundP);
+        soundButton.setOnClickListener(v->{sound=!sound;soundButton.setText(sound?"♫   ENGINE SOUND  •  ON":"♫   ENGINE SOUND  •  OFF");});
+
+        TextView hint=label("Tahan rem atau kopling untuk mengaktifkan. Untuk pindah gigi, tarik kopling terlebih dahulu. Suara saat ini masih berupa sintesis; rekaman mesin asli akan dipasang setelah paket audio berlisensi siap.",10,MUTED,false);
+        hint.setLineSpacing(dp(3),1f);LinearLayout.LayoutParams hintP=new LinearLayout.LayoutParams(-1,-2);hintP.topMargin=dp(14);page.addView(hint);
+    }
+
+    private void addStat(LinearLayout row,String title,String value,String unit){
+        LinearLayout box=vertical();box.setPadding(dp(9),dp(11),dp(7),dp(10));box.setBackground(shape(CARD,BORDER,15));
+        TextView cap=label(title,9,MUTED,true);box.addView(cap);
+        LinearLayout val=horizontal();val.setGravity(Gravity.BOTTOM);TextView number=label(value,18,Color.WHITE,true);number.setTag("value");val.addView(number);
+        if(!unit.isEmpty()){TextView u=label(" "+unit,8,MUTED,true);val.addView(u);}
+        LinearLayout.LayoutParams vP=new LinearLayout.LayoutParams(-1,-2);vP.topMargin=dp(5);box.addView(val);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),0,dp(3),0);row.addView(box,p);
+    }
+    private void buildVehiclePicker(){
+        vehiclePicker.removeAllViews();String[] names={"MOTOR","MOBIL","TRUK"};
+        for(String name:names){boolean selected=(name.equals("MOTOR")&&vehicle.equals("MOTOR"))||(name.equals("MOBIL")&&vehicle.equals("MOBIL BENSIN"))||(name.equals("TRUK")&&vehicle.equals("TRUK DIESEL"));
+            TextView b=action(name,selected?Color.rgb(13,91,111):CARD2,43);b.setTextSize(11);
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),0,dp(3),0);vehiclePicker.addView(b,p);
+            b.setOnClickListener(v->{vehicle=name.equals("MOTOR")?"MOTOR":name.equals("MOBIL")?"MOBIL BENSIN":"TRUK DIESEL";gear="N";buildVehiclePicker();buildGears();});
+        }
+    }
+    private void bindPedal(TextView button,boolean isBrake){
+        button.setOnTouchListener((v,e)->{int a=e.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN||a==MotionEvent.ACTION_POINTER_DOWN){if(isBrake)brake=true;else clutch=true;button.setBackground(shape(isBrake?Color.rgb(145,43,59):Color.rgb(24,100,130),CYAN,17));return true;}
+            if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL||a==MotionEvent.ACTION_POINTER_UP){if(isBrake)brake=false;else clutch=false;button.setBackground(shape(isBrake?Color.rgb(91,35,49):Color.rgb(28,65,94),BORDER,17));return true;}
+            return true;
+        });
+    }
+    private void buildGears(){
+        if(gearGrid==null)return;gearGrid.removeAllViews();
+        String[] values=vehicle.equals("MOTOR")?new String[]{"1","N","2","3","4","5","6"}:vehicle.equals("MOBIL BENSIN")?new String[]{"R","N","1","2","3","4","5","6"}:new String[]{"R","N","1","2","3","4","5","6"};
+        int columns=4;
+        for(int i=0;i<values.length;i+=columns){LinearLayout line=horizontal();gearGrid.addView(line);
+            for(int j=i;j<Math.min(i+columns,values.length);j++){String value=values[j];TextView b=action(value,value.equals(gear)?Color.rgb(13,96,119):CARD2,49);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),dp(3),dp(3),dp(3));line.addView(b,p);
+                b.setOnClickListener(v->{if(!value.equals("N")&&!clutch){Toast.makeText(this,"Tarik kopling dulu",Toast.LENGTH_SHORT).show();return;}gear=value;buildGears();});
+            }
+        }
+    }
+    private void simulate(){
+        double dt=.04;double ratio=gear.equals("N")?0:gear.equals("R")?3.0:gear.equals("1")?3.0:gear.equals("2")?2.05:gear.equals("3")?1.55:gear.equals("4")?1.25:gear.equals("5")?1.05:.9;
+        if(running){
+            double target=850+throttle*9000;
+            if(ratio>0&&!clutch&&speed>2)target=target*.3+Math.max(850,speed*ratio*45)*.7;
+            if(ratio>0&&!clutch&&speed<1&&throttle<.1){rpm=Math.max(0,rpm-220*dt);if(rpm<450){running=false;rpm=0;engineState.setText("  ENGINE STALLED");engineState.setTextColor(Color.rgb(255,155,110));startButton.setText("▶   START ENGINE");}}
+            else rpm+=(target-rpm)*(target>rpm?.085:.14);
+            rpm=Math.max(0,Math.min(11000,rpm));
+            if(ratio>0&&!clutch){double direction=gear.equals("R")?-1:1;double acceleration=(throttle*1.15-(brake?2.8:0)-.08)/(1+ratio*.12);speed+=direction*acceleration*dt*8;if(gear.equals("R")&&speed>0)speed=0;if(!gear.equals("R")&&speed<0)speed=0;}
+            else speed=Math.max(0,speed-(brake?3.2:0)*dt);
+        }else{rpm=Math.max(0,rpm-250*dt);speed=Math.max(0,speed-1.8*dt);}
+        rpmValue.setText(String.format(Locale.US,"%,.0f",rpm));
+        speedValue.setText(String.format(Locale.US,"%.0f",Math.abs(speed)));
+        rpmSmall.setText(String.format(Locale.US,"%.0f",rpm));
+        gearSmall.setText(gear);
+        gasSmall.setText(String.format(Locale.US,"%.0f",throttle*100));
+        ProgressBar bar=(ProgressBar)((LinearLayout)rpmValue.getParent()).getTag();
+        if(bar!=null)bar.setProgress((int)rpm);
+        if(sound)audio.update(rpm,running,vehicle);else audio.update(0,false,vehicle);
+    }
+    @Override protected void onDestroy(){handler.removeCallbacks(ticker);audio.close();super.onDestroy();}
+
+    private class AudioEngine{
+        private AudioTrack track;private Thread worker;private volatile boolean active=true;private volatile double frequency=0,volume=0;private final int sampleRate=22050;
+        AudioEngine(){
+            try{int min=AudioTrack.getMinBufferSize(sampleRate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT);
+                track=new AudioTrack(AudioManager.STREAM_MUSIC,sampleRate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,4096),AudioTrack.MODE_STREAM);track.play();
+                worker=new Thread(()->{short[] data=new short[512];double phase=0;while(active){double f=frequency,v=volume;for(int i=0;i<data.length;i++){phase+=2*Math.PI*f/sampleRate;if(phase>2*Math.PI)phase-=2*Math.PI;double fundamental=Math.sin(phase);double harmonics=.28*Math.sin(phase*2)+.12*Math.sin(phase*3);data[i]=(short)(Math.max(-1,Math.min(1,(fundamental+harmonics)*v))*9000);}if(track!=null)track.write(data,0,data.length);}},"EngineLab-Audio");
+                worker.setDaemon(true);worker.start();
+            }catch(Exception ignored){}
+        }
+        void update(double value,boolean on,String type){frequency=on?Math.max(25,value/60*(type.equals("MOTOR")?1.0:type.equals("MOBIL BENSIN")?1.7:1.25)):0;volume=on?.08+(value/11000)*.22:0;}
+        void close(){active=false;try{if(worker!=null)worker.join(250);if(track!=null){track.pause();track.flush();track.release();}}catch(Exception ignored){}}
     }
 }
