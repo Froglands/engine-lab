@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.content.res.ColorStateList;
@@ -22,7 +25,7 @@ public class MainActivity extends Activity {
     private TextView rpmValue, speedValue, rpmSmall, gearSmall, gasSmall, engineState, speedHero;
     private TextView brakeButton, clutchButton, startButton, soundButton;
     private LinearLayout gearGrid, vehiclePicker;
-    private SeekBar throttleBar;
+    private ThrottleControl throttleControl;
     private final Handler handler=new Handler();
     private final AudioEngine audio=new AudioEngine();
     private String vehicle="MOTOR", gear="N";
@@ -96,14 +99,11 @@ public class MainActivity extends Activity {
         vehiclePicker=horizontal();page.addView(vehiclePicker);buildVehiclePicker();
 
         sectionTitle(page,"THROTTLE");
-        LinearLayout gasCard=vertical();gasCard.setPadding(dp(15),dp(12),dp(15),dp(10));gasCard.setBackground(shape(CARD,BORDER,18));page.addView(gasCard);
-        LinearLayout gasHead=horizontal();gasHead.addView(label("GAS / ACCELERATOR",10,MUTED,true),new LinearLayout.LayoutParams(0,-2,1));
-        gasHead.addView(label("0–100%",10,MUTED,true));gasCard.addView(gasHead);
-        throttleBar=new SeekBar(this);throttleBar.setMax(100);throttleBar.setProgressTintList(ColorStateList.valueOf(CYAN));throttleBar.setThumbTintList(ColorStateList.valueOf(CYAN));throttleBar.setProgressBackgroundTintList(ColorStateList.valueOf(BORDER));
-        gasCard.addView(throttleBar);throttleBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int p,boolean from){throttle=p/100.0;if(gasSmall!=null)gasSmall.setText(String.valueOf(p));}
-            public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){}
-        });
+        LinearLayout gasCard=vertical();gasCard.setPadding(dp(14),dp(13),dp(14),dp(13));gasCard.setBackground(shape(CARD,BORDER,20));page.addView(gasCard);
+        LinearLayout gasHead=horizontal();gasHead.addView(label("ACCELERATOR",11,MUTED,true),new LinearLayout.LayoutParams(0,-2,1));
+        gasHead.addView(label("PRESS & HOLD",10,CYAN,true));gasCard.addView(gasHead);
+        throttleControl=new ThrottleControl();LinearLayout.LayoutParams tcP=new LinearLayout.LayoutParams(-1,dp(112));tcP.topMargin=dp(10);gasCard.addView(throttleControl,tcP);
+        TextView gasHelp=label("Tahan untuk menambah gas • Lepas untuk kembali ke 0%",9,MUTED,false);gasHelp.setGravity(Gravity.CENTER);LinearLayout.LayoutParams ghP=new LinearLayout.LayoutParams(-1,-2);ghP.topMargin=dp(7);gasCard.addView(gasHelp);
 
         sectionTitle(page,"KONTROL KENDARAAN");
         LinearLayout pedals=horizontal();page.addView(pedals);
@@ -119,7 +119,7 @@ public class MainActivity extends Activity {
         startButton=action("▶   START ENGINE",Color.rgb(13,105,78),58);mainActions.addView(startButton,weight());
         startButton.setOnClickListener(v->{if(!running){running=true;rpm=Math.max(950,rpm);engineState.setText("  ENGINE ON");engineState.setTextColor(CYAN);startButton.setText("■   STOP ENGINE");}else if(speed<1){running=false;rpm=0;engineState.setText("  ENGINE OFF");engineState.setTextColor(MUTED);startButton.setText("▶   START ENGINE");}});
         TextView reset=action("RESET",Color.rgb(48,59,73),58);LinearLayout.LayoutParams resetP=weight();resetP.leftMargin=dp(10);mainActions.addView(reset,resetP);
-        reset.setOnClickListener(v->{running=false;rpm=0;speed=0;throttle=0;gear="N";throttleBar.setProgress(0);engineState.setText("  ENGINE OFF");engineState.setTextColor(MUTED);startButton.setText("▶   START ENGINE");buildGears();});
+        reset.setOnClickListener(v->{running=false;rpm=0;speed=0;throttle=0;gear="N";throttle=0;if(throttleControl!=null)throttleControl.invalidate();engineState.setText("  ENGINE OFF");engineState.setTextColor(MUTED);startButton.setText("▶   START ENGINE");buildGears();});
 
         soundButton=action("♫   ENGINE SOUND  •  ON",Color.rgb(20,48,64),52);LinearLayout.LayoutParams soundP=new LinearLayout.LayoutParams(-1,-2);soundP.topMargin=dp(14);page.addView(soundButton,soundP);
         soundButton.setOnClickListener(v->{sound=!sound;soundButton.setText(sound?"♫   ENGINE SOUND  •  ON":"♫   ENGINE SOUND  •  OFF");});
@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
         }
     }
     private void simulate(){
-        double dt=.04;double ratio=gear.equals("N")?0:gear.equals("R")?3.0:gear.equals("1")?3.0:gear.equals("2")?2.05:gear.equals("3")?1.55:gear.equals("4")?1.25:gear.equals("5")?1.05:.9;
+        double dt=.04;if(!throttleControl.isPressedGas())throttle=Math.max(0,throttle-2.8*dt);double ratio=gear.equals("N")?0:gear.equals("R")?3.0:gear.equals("1")?3.0:gear.equals("2")?2.05:gear.equals("3")?1.55:gear.equals("4")?1.25:gear.equals("5")?1.05:.9;
         if(running){
             double target=850+throttle*9000;
             if(ratio>0&&!clutch&&speed>2)target=target*.3+Math.max(850,speed*ratio*45)*.7;
@@ -172,7 +172,7 @@ public class MainActivity extends Activity {
             if(ratio>0&&!clutch){double direction=gear.equals("R")?-1:1;double acceleration=(throttle*1.15-(brake?2.8:0)-.08)/(1+ratio*.12);speed+=direction*acceleration*dt*8;if(gear.equals("R")&&speed>0)speed=0;if(!gear.equals("R")&&speed<0)speed=0;}
             else speed=Math.max(0,speed-(brake?3.2:0)*dt);
         }else{rpm=Math.max(0,rpm-250*dt);speed=Math.max(0,speed-1.8*dt);}
-        rpmValue.setText(String.format(Locale.US,"%,.0f",rpm));
+        if(throttleControl!=null)throttleControl.invalidate();\n        rpmValue.setText(String.format(Locale.US,"%,.0f",rpm));
         speedValue.setText(String.format(Locale.US,"%.0f",Math.abs(speed)));
         rpmSmall.setText(String.format(Locale.US,"%.0f",rpm));
         gearSmall.setText(gear);
@@ -181,6 +181,26 @@ public class MainActivity extends Activity {
         if(bar!=null)bar.setProgress((int)rpm);
         if(sound)audio.update(rpm,running,vehicle);else audio.update(0,false,vehicle);
     }
+    private class ThrottleControl extends View {
+        private final Paint p=new Paint(3);private final RectF track=new RectF();private boolean pressed=false;private float downY;
+        ThrottleControl(){super(MainActivity.this);setLayerType(View.LAYER_TYPE_SOFTWARE,null);setBackground(shape(CARD2,BORDER,17));setContentDescription("Gas, tekan dan tahan untuk menambah akselerasi. Lepaskan untuk kembali otomatis.");}
+        boolean isPressedGas(){return pressed;}
+        @Override protected void onDraw(Canvas c){super.onDraw(c);float w=getWidth(),h=getHeight();float left=dp(16),right=w-dp(16),top=dp(12),bottom=h-dp(12);
+            p.setColor(Color.rgb(31,48,65));p.setStyle(Paint.Style.FILL);c.drawRoundRect(left,top,right,bottom,dp(13),dp(13),p);
+            float fill=(float)throttle;p.setColor(CYAN);c.drawRoundRect(left,top,right,top+(bottom-top)*fill,dp(13),dp(13),p);
+            p.setColor(Color.WHITE);p.setTextSize(dp(15));p.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.BOLD));p.setTextAlign(Paint.Align.CENTER);
+            String txt=String.format(Locale.US,"%.0f%%",throttle*100);c.drawText(txt,w/2,h/2+dp(5),p);
+            p.setTextSize(dp(9));p.setColor(Color.rgb(205,220,232));c.drawText(pressed?"GAS DITAHAN":"SENTUH & TAHAN",w/2,bottom-dp(7),p);
+        }
+        private void updateFrom(float y){float usable=Math.max(1,getHeight()-dp(24));throttle=Math.max(0,Math.min(1,(getHeight()-dp(12)-y)/usable));invalidate();}
+        @Override public boolean onTouchEvent(MotionEvent e){switch(e.getActionMasked()){
+            case MotionEvent.ACTION_DOWN: pressed=true;updateFrom(e.getY());return true;
+            case MotionEvent.ACTION_MOVE:updateFrom(e.getY());return true;
+            case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:pressed=false;performClick();invalidate();return true;
+            default:return true;}}
+        @Override public boolean performClick(){super.performClick();return true;}
+    }
+
     @Override protected void onDestroy(){handler.removeCallbacks(ticker);audio.close();super.onDestroy();}
 
     private class AudioEngine{
